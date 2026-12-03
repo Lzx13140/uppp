@@ -25,10 +25,10 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     Text("开关机")
                         .font(.system(size: 34, weight: .regular, design: .serif))
-                        .tracking(8)
+                        .kerning(8)
                     Text("REMOTE POWER")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .tracking(3)
+                        .kerning(3)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 40)
@@ -108,7 +108,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 22, weight: .medium, design: .serif))
-                    .tracking(4)
+                    .kerning(4)
                 Text(subtitle)
                     .font(.system(size: 12))
                     .opacity(0.75)
@@ -171,7 +171,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             Form {
                 Section("服务地址") {
                     TextField("https://…/wake/api", text: $baseURL)
