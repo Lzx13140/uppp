@@ -4,10 +4,19 @@ struct ContentView: View {
     @AppStorage("baseURL") private var baseURL = ""
     @AppStorage("token") private var token = ""
 
+    @State private var isOn: Bool? = nil
     @State private var busy = false
-    @State private var message = ""
     @State private var showSettings = false
     @State private var confirmShutdown = false
+    @State private var timer: Timer?
+
+    private var ringColor: Color {
+        switch isOn {
+        case .some(true):  return Color(red: 0.66, green: 0.23, blue: 0.18)
+        case .some(false): return Color(red: 0.18, green: 0.42, blue: 0.32)
+        case .none:        return Color(red: 0.55, green: 0.53, blue: 0.48)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -21,66 +30,55 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 26) {
-                VStack(spacing: 8) {
-                    Text("开关机")
-                        .font(.system(size: 34, weight: .regular, design: .serif))
-                        .kerning(8)
-                    Text("REMOTE POWER")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .kerning(3)
-                        .foregroundStyle(.secondary)
+            Button {
+                tapped()
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(ringColor)
+                        .frame(width: 230, height: 230)
+                        .shadow(color: ringColor.opacity(0.35), radius: 24, y: 12)
+
+                    Circle()
+                        .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                        .frame(width: 196, height: 196)
+
+                    Image(systemName: "power")
+                        .font(.system(size: 64, weight: .ultraLight))
+                        .foregroundStyle(.white)
+                        .opacity(busy ? 0.35 : 1)
                 }
-                .padding(.top, 40)
-
-                Button {
-                    Task { await call("wake") }
-                } label: {
-                    card(
-                        title: "启 动",
-                        subtitle: "唤醒这台电脑",
-                        icon: "power",
-                        bg: Color(red: 0.18, green: 0.42, blue: 0.32),
-                        fg: .white
-                    )
+            }
+            .buttonStyle(PlainButtonStyle())
+            .disabled(busy || isOn == nil)
+            .overlay {
+                if busy || isOn == nil {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.2)
                 }
-                .disabled(busy)
-
-                Button {
-                    confirmShutdown = true
-                } label: {
-                    card(
-                        title: "关 闭",
-                        subtitle: "远程关机",
-                        icon: "poweroff",
-                        bg: Color(red: 0.66, green: 0.23, blue: 0.18),
-                        fg: .white
-                    )
-                }
-                .disabled(busy)
-
-                if busy {
-                    ProgressView().tint(.black)
-                }
-
-                Text(message)
-                    .font(.system(size: 13, design: .serif))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 28)
-                    .frame(minHeight: 40)
-
-                Spacer()
-
+            }
+            .overlay(alignment: .bottomTrailing) {
                 Button {
                     showSettings = true
                 } label: {
-                    Label("设置", systemImage: "gearshape")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.black.opacity(0.35))
+                        .padding(14)
                 }
-                .padding(.bottom, 24)
+                .offset(x: 8, y: 8)
             }
+        }
+        .onAppear {
+            refresh()
+            timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+                refresh()
+            }
+        }
+        .onDisappear {
+            timer?.invalidate()
+            timer = nil
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(baseURL: $baseURL, token: $token)
@@ -90,77 +88,55 @@ struct ContentView: View {
             Button("关机", role: .destructive) {
                 Task { await call("shutdown") }
             }
-        } message: {
-            Text("电脑会立即关闭，请确认没有未保存的工作。")
         }
     }
 
-    private func card(
-        title: String,
-        subtitle: String,
-        icon: String,
-        bg: Color,
-        fg: Color
-    ) -> some View {
-        HStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 26, weight: .light))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 22, weight: .medium, design: .serif))
-                    .kerning(4)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .opacity(0.75)
-            }
-            Spacer()
+    private func tapped() {
+        guard let on = isOn else { return }
+        if on {
+            confirmShutdown = true
+        } else {
+            Task { await call("wake") }
         }
-        .foregroundStyle(fg)
-        .padding(.horizontal, 26)
-        .frame(height: 96)
-        .background(bg)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
-        .padding(.horizontal, 24)
+    }
+
+    private func request(_ path: String) -> URL? {
+        if baseURL.isEmpty || token.isEmpty { return nil }
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var comps = URLComponents(string: trimmed + "/" + path) else { return nil }
+        comps.queryItems = [URLQueryItem(name: "token", value: token)]
+        return comps.url
+    }
+
+    private func refresh() {
+        guard let url = request("state"), !busy else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data = data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let on = obj["on"] as? Bool else { return }
+            DispatchQueue.main.async { isOn = on }
+        }.resume()
     }
 
     private func call(_ action: String) async {
-        if baseURL.isEmpty || token.isEmpty {
-            message = "请先在设置里填写地址和令牌"
+        guard let url = request(action) else {
             showSettings = true
             return
         }
         busy = true
-        message = "正在发送…"
         defer { busy = false }
-
-        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var comps = URLComponents(string: trimmed + "/" + action) else {
-            message = "地址无效"
-            return
-        }
-        comps.queryItems = [URLQueryItem(name: "token", value: token)]
-        guard let url = comps.url else {
-            message = "地址无效"
-            return
-        }
 
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
-            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let ok = obj?["ok"] as? Bool ?? false
-            if ok {
-                if action == "wake" {
-                    message = "已发送唤醒包，等 10–30 秒开机。"
-                } else {
-                    message = "关机指令已发送。"
-                }
-            } else {
-                let err = obj?["error"] as? String ?? "未知错误"
-                message = "失败：" + err
-            }
+            _ = try? JSONSerialization.jsonObject(with: data)
         } catch {
-            message = "请求失败：" + error.localizedDescription
+            // 失败也继续刷新状态
+        }
+
+        if action == "shutdown" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { refresh() }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { refresh() }
         }
     }
 }
@@ -169,32 +145,37 @@ struct SettingsView: View {
     @Binding var baseURL: String
     @Binding var token: String
     @Environment(\.dismiss) private var dismiss
+    @State private var draftURL = ""
+    @State private var draftToken = ""
 
     var body: some View {
         NavigationView {
             Form {
                 Section("服务地址") {
-                    TextField("https://…/wake/api", text: $baseURL)
+                    TextField("https://…/wake/api", text: $draftURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 }
                 Section("访问令牌") {
-                    TextField("token", text: $token)
+                    TextField("token", text: $draftToken)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                }
-                Section {
-                    Text("地址填到 /wake/api 为止，App 会自动拼接 /wake 或 /shutdown。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("设置")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button("完成") {
+                        baseURL = draftURL
+                        token = draftToken
+                        dismiss()
+                    }
                 }
+            }
+            .onAppear {
+                draftURL = baseURL
+                draftToken = token
             }
         }
     }
