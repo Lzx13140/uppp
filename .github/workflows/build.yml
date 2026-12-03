@@ -1,0 +1,68 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check layout
+        run: |
+          set -euo pipefail
+          echo "===== 仓库结构 ====="
+          find . -maxdepth 3 -not -path './.git*' -print | sort
+          echo "===== 检查重复源文件 ====="
+          dup=$(find . -name '*.swift' -not -path './.git/*' | sed 's#.*/##' | sort | uniq -d)
+          if [ -n "$dup" ]; then
+            echo "发现同名 Swift 文件，构建会失败："
+            echo "$dup"
+            find . -name '*.swift' -not -path './.git/*'
+            exit 1
+          fi
+          if [ ! -f project.yml ]; then
+            echo "project.yml 不在仓库根目录"
+            exit 1
+          fi
+          echo "布局正常"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project PCWake.xcodeproj \
+            -scheme PCWake \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PCWake.app Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 开关机" Payload/PCWake.app/Info.plist || true
+          zip -r PCWake.ipa Payload
+          ls -lh PCWake.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: PCWake-ipa
+          path: PCWake.ipa
+          if-no-files-found: error
