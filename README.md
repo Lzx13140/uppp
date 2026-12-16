@@ -21,6 +21,7 @@ iPhone ──HTTPS──> 反向代理 ──> wol-helper（常开服务器）
 |---|---|
 | `/wake` | 向局域网广播魔术包 |
 | `/shutdown` | 通过 SSH 执行关机 |
+| `/state` | 返回电脑是否在线，以及 `uptime`（已开机秒数）/ `boot_time`（开机时间戳） |
 | `/status` | 返回服务状态 |
 
 ## 服务器侧

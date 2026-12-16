@@ -13,8 +13,6 @@ targets:
     platform: iOS
     sources:
       - path: PCWake
-        includes:
-          - "*.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: asia.zixu.pcwake
@@ -27,6 +25,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ""

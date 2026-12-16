@@ -9,6 +9,10 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var confirmShutdown = false
     @State private var timer: Timer?
+    @State private var uptime: Int? = nil
+    @State private var uptimeAt: Date? = nil
+    @State private var tick = Date()
+    @State private var tickTimer: Timer?
 
     private var ringColor: Color {
         switch isOn {
@@ -16,6 +20,19 @@ struct ContentView: View {
         case .some(false): return Color(red: 0.18, green: 0.42, blue: 0.32)
         case .none:        return Color(red: 0.55, green: 0.53, blue: 0.48)
         }
+    }
+
+    private var uptimeText: String? {
+        guard let on = isOn else { return nil }
+        if !on { return "已关机" }
+        guard let base = uptime, let at = uptimeAt else { return nil }
+        let total = max(0, base + Int(tick.timeIntervalSince(at)))
+        let d = total / 86400
+        let h = (total % 86400) / 3600
+        let m = (total % 3600) / 60
+        if d > 0 { return "已开机 \(d)天 \(h)小时 \(m)分" }
+        if h > 0 { return "已开机 \(h)小时 \(m)分" }
+        return "已开机 \(m)分 \(total % 60)秒"
     }
 
     var body: some View {
@@ -69,16 +86,32 @@ struct ContentView: View {
                 }
                 .offset(x: 8, y: 8)
             }
+
+            if let text = uptimeText {
+                VStack {
+                    Spacer()
+                    Text(text)
+                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .foregroundColor(.black.opacity(0.55))
+                        .padding(.bottom, 64)
+                }
+                .allowsHitTesting(false)
+            }
         }
         .onAppear {
             refresh()
             timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
                 refresh()
             }
+            tickTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                tick = Date()
+            }
         }
         .onDisappear {
             timer?.invalidate()
             timer = nil
+            tickTimer?.invalidate()
+            tickTimer = nil
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(baseURL: $baseURL, token: $token)
@@ -114,7 +147,17 @@ struct ContentView: View {
             guard let data = data,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let on = obj["on"] as? Bool else { return }
-            DispatchQueue.main.async { isOn = on }
+            let up = obj["uptime"] as? Int
+            DispatchQueue.main.async {
+                isOn = on
+                if on, let up = up {
+                    uptime = up
+                    uptimeAt = Date()
+                } else {
+                    uptime = nil
+                    uptimeAt = nil
+                }
+            }
         }.resume()
     }
 
